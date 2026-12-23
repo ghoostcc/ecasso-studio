@@ -23,33 +23,28 @@ if (LIVE) (() => {
   }
 
   /* ----- 登入畫面 ----- */
-  function showLogin(step = 'email', msg = '', email = '') {
+  function showLogin(choose, keyword = '', msg = '') {
     const box = $('#login');
     box.hidden = false;
     box.innerHTML = `<form class="card formsec">
       <h1>電卡索・創作計畫室</h1>
-      ${step === 'email'
-        ? `<label class="f">你的 Email<input id="li-email" type="email" autocomplete="email" required value="${esc(email)}"></label><button class="btn pri">寄驗證碼給我</button>`
-        : `<p class="muted">如果 ${esc(email)} 在成員名單內，驗證碼已寄出（也看一下垃圾郵件匣）。</p><label class="f">6 位數驗證碼<input id="li-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button class="btn pri">登入</button><button type="button" class="btn text" id="li-back">重新輸入 Email</button>`}
+      ${choose
+        ? `<p>你是哪一位？</p>${choose.map(m => `<button type="button" class="btn pri" data-who="${esc(m.id)}">${esc(m.name)}</button>`).join('')}`
+        : `<label class="f">關鍵字<input id="li-key" type="password" autocomplete="current-password" autocapitalize="none" required></label><button class="btn pri">進入</button>`}
       <p class="err-text" role="alert">${esc(msg)}</p></form>`;
     const form = box.querySelector('form');
-    if (step === 'code') $('#li-back').onclick = () => showLogin('email', '', email);
-    form.onsubmit = async e => {
-      e.preventDefault();
-      const btn = form.querySelector('.pri'); btn.disabled = true; btn.textContent = '處理中…';
+    const send = async (key, member) => {
+      form.querySelectorAll('button').forEach(b => b.disabled = true);
       try {
-        if (step === 'email') {
-          const v = $('#li-email').value.trim();
-          await must('requestCode', { email: v });
-          showLogin('code', '', v);
-        } else {
-          const out = await must('verify', { email, code: $('#li-code').value });
-          token = out.token; store.set(TOKEN, token);
-          box.hidden = true;
-          await reload();
-        }
-      } catch (err) { showLogin(step, err.message || '連線失敗', step === 'email' ? $('#li-email').value : email); }
+        const out = await must('login', { keyword: key, member });
+        if (out.choose) return showLogin(out.choose, key);
+        token = out.token; store.set(TOKEN, token);
+        box.hidden = true;
+        await reload();
+      } catch (err) { showLogin(null, '', err.message || '連線失敗'); }
     };
+    form.onsubmit = e => { e.preventDefault(); send($('#li-key').value); };
+    form.querySelectorAll('[data-who]').forEach(b => b.onclick = () => send(keyword, b.dataset.who));
   }
   function signOut() {
     token = null; store.set(TOKEN, null); ready = false;
@@ -176,7 +171,7 @@ if (LIVE) (() => {
   S = blank();
   save = schedule;
   isAdmin = () => admin;
-  actions.switchuser = () => { confirmBox('要登出嗎？下次需要重新收驗證碼。', '登出', () => api('logout').catch(() => {}).finally(signOut)); return 'none'; };
+  actions.switchuser = () => { confirmBox('要登出嗎？下次需要重新輸入關鍵字。', '登出', () => api('logout').catch(() => {}).finally(signOut)); return 'none'; };
   $('#who').title = '登出';
   $('#who').setAttribute('aria-label', '登出');
   $('#banner').hidden = true;

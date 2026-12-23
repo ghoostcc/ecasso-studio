@@ -205,6 +205,9 @@ label.f>*{font-weight:400;color:var(--ink)}
 .empty{text-align:center;padding:28px 16px}
 .empty img{height:110px}
 dialog{border:1px solid var(--line);border-radius:var(--r);padding:18px;max-width:min(360px,calc(100vw - 32px));color:var(--ink);background:var(--white)}
+dialog.export{max-width:min(520px,calc(100vw - 24px));width:100%}
+.preview{max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.preview img{display:block;width:100%}
 dialog::backdrop{background:#0B142699}
 
 @media(min-width:640px){

@@ -1,14 +1,14 @@
 /**
  * E-CASSO 創作工作台後端（綁定在「主資料庫」試算表的 Apps Script）
  * 部署：網頁應用程式／執行身分：我／存取權：所有人
- * 登入：Email 驗證碼 → 長效登入憑證。成員名單在 Members 分頁。
+ * 登入：關鍵字（寫在主資料庫 Settings 分頁）→ 長效登入憑證。成員名單在 Members 分頁。
  */
 const SESSION_DAYS = 180;          // 登入記住的天數（有使用會自動展延）
-const CODE_MINUTES = 10;
 const MAX_TEXT = 20000;
 const FOLDER_NAME = 'E-CASSO 圖片';
 
 const HEAD = {
+  Settings: 'key|value',
   Members: 'member_id|display_name|email|avatar|is_active|role',
   Databases: 'database_id|year|display_name|spreadsheet_id|is_active|schema_version|created_at|updated_at',
   Activities: 'activity_id|title|summary|icebreaker|main_content|reference_notes|cover_image|proposer_id|held_at|created_at|updated_at|version',
@@ -34,8 +34,7 @@ function doGet() { return json({ ok: true, service: 'E-CASSO' }); }
 function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents);
-    if (req.action === 'requestCode') return json(requestCode(req.email));
-    if (req.action === 'verify') return json(verifyCode(req.email, req.code));
+    if (req.action === 'login') return json(login(req.keyword, req.member));
     const me = auth(req.token);
     if (!me) return json({ ok: false, error: 'AUTH' });
     const actions = {
@@ -63,7 +62,6 @@ function setup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   Object.keys(HEAD).forEach(name => ensureTab(ss, name));
   folder();
-  MailApp.getRemainingDailyQuota();
   console.log('完成');
 }
 
@@ -116,54 +114,42 @@ function isTrue(v) { return String(v).toUpperCase() === 'TRUE'; }
 function members() {
   return readTable(main(), 'Members').rows.filter(m => isTrue(m.is_active));
 }
-function findByEmail(email) {
-  const e = String(email || '').trim().toLowerCase();
-  return members().filter(m => m.email.trim().toLowerCase() === e)[0];
-}
 function hash(s) {
   return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s));
 }
-function requestCode(email) {
-  // 不論信箱是否在名單內都回覆相同內容，避免被探測
-  const done = { ok: true };
-  const m = findByEmail(email);
-  if (!m) return done;
-  const cache = CacheService.getScriptCache();
-  if (cache.get('wait_' + m.member_id)) return done;
-  const day = 'sent_' + m.member_id + '_' + now().slice(0, 10);
-  const sent = Number(cache.get(day) || 0);
-  if (sent >= 10) return done;
-  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid());
-  const num = bytes.slice(0, 4).reduce((n, b) => n * 256 + (b & 255), 0);
-  const code = ('000000' + (num % 1000000)).slice(-6);
-  cache.put('code_' + m.member_id, JSON.stringify({ h: hash(code), tries: 0, exp: Date.now() + CODE_MINUTES * 60000 }), CODE_MINUTES * 60);
-  cache.put('wait_' + m.member_id, '1', 60);
-  cache.put(day, String(sent + 1), 21600);
-  MailApp.sendEmail(m.email, 'E-CASSO 登入驗證碼：' + code,
-    '你的登入驗證碼是 ' + code + '，' + CODE_MINUTES + ' 分鐘內有效。\n如果不是你本人操作，忽略這封信即可。');
-  return done;
-}
-function verifyCode(email, code) {
-  const fail = { ok: false, error: '驗證碼不正確或已過期' };
-  const m = findByEmail(email);
-  if (!m) return fail;
+/**
+ * 管理者關鍵字 → 直接以管理者登入。
+ * 團隊關鍵字 → 先回傳可選的成員，選好後登入（不含管理者）。
+ */
+function login(keyword, memberId) {
   return withLock(() => {
-    const cache = CacheService.getScriptCache(), key = 'code_' + m.member_id;
-    const rec = JSON.parse(cache.get(key) || 'null');
-    if (!rec || Date.now() > rec.exp || rec.tries >= 5) return fail;
-    if (hash(String(code || '').trim()) !== rec.h) {
-      rec.tries++;
-      cache.put(key, JSON.stringify(rec), Math.max(1, Math.ceil((rec.exp - Date.now()) / 1000)));
-      return fail;
+    const cache = CacheService.getScriptCache();
+    const fails = Number(cache.get('fails') || 0);
+    if (fails >= 20) return { ok: false, error: '嘗試次數太多，請 10 分鐘後再試' };
+    const set = {};
+    readTable(main(), 'Settings').rows.forEach(r => set[r.key] = String(r.value).trim().toLowerCase());
+    const k = String(keyword || '').trim().toLowerCase();
+    let m;
+    if (k && k === set.admin_keyword) m = members().filter(x => x.role === 'admin')[0];
+    else if (k && k === set.team_keyword) {
+      const team = members().filter(x => x.role !== 'admin');
+      m = team.filter(x => x.member_id === memberId)[0];
+      if (!m) return { ok: true, choose: team.map(x => ({ id: x.member_id, name: x.display_name })) };
     }
-    cache.remove(key);
-    const token = Utilities.getUuid() + Utilities.getUuid();
-    const props = PropertiesService.getScriptProperties();
-    const all = props.getProperties();   // 順便清掉過期的登入
-    Object.keys(all).forEach(k => { if (k.indexOf('s_') === 0 && JSON.parse(all[k]).exp < Date.now()) props.deleteProperty(k); });
-    props.setProperty('s_' + hash(token), JSON.stringify({ m: m.member_id, exp: Date.now() + SESSION_DAYS * 86400000 }));
-    return { ok: true, token };
+    if (!m) {
+      cache.put('fails', String(fails + 1), 600);
+      return { ok: false, error: '關鍵字不正確' };
+    }
+    return { ok: true, token: newSession(m.member_id) };
   });
+}
+function newSession(memberId) {
+  const token = Utilities.getUuid() + Utilities.getUuid();
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();   // 順便清掉過期的登入
+  Object.keys(all).forEach(k => { if (k.indexOf('s_') === 0 && JSON.parse(all[k]).exp < Date.now()) props.deleteProperty(k); });
+  props.setProperty('s_' + hash(token), JSON.stringify({ m: memberId, exp: Date.now() + SESSION_DAYS * 86400000 }));
+  return token;
 }
 function auth(token) {
   if (!token) return null;

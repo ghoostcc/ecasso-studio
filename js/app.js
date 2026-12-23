@@ -42,6 +42,7 @@ const imgOr = (src, cls, alt) => src
 
 function confirmBox(msg, okText, fn){
   const d = $('#dlg');
+  d.className = '';
   d.innerHTML = `<div class="stack"><p>${esc(msg)}</p><div class="row between"><button class="btn" data-a="close">取消</button><button class="btn pri" id="ok">${esc(okText)}</button></div></div>`;
   $('#ok').onclick = () => { d.close(); fn(); };
   d.showModal();
@@ -218,7 +219,7 @@ function vFlow(id){
         <label class="f">流程名稱${fin(t,'title','text')}</label><label class="f">活動內容${ftxt(t,'content','活動內容')}</label><label class="f">備註${ftxt(t,'notes','備註')}</label>
         <div><p class="muted">負責人（可多選）</p>${people('flow',t)}</div>${extras(t)}${fops(t,i,n)}</div>`:''}</div>`).join('')}</div>`;
   }
-  return {body: projectShell(a,'flow',`<div class="card totals" id="totals">${totalsBox(list)}</div>${inner}
+  return {body: projectShell(a,'flow',`<div class="card totals" id="totals">${totalsBox(list)}</div>${n?`<p style="margin-bottom:12px"><button class="btn" data-a="export" data-aid="${id}">確定流程，輸出行程圖</button></p>`:''}${inner}
     <p style="margin-top:14px"><button class="btn pri" data-a="fins" data-aid="${id}" data-i="${n}">＋ 新增流程</button></p>`)};
 }
 /* 只更新時間相關欄位，避免編輯中畫面重繪 */
@@ -291,6 +292,88 @@ function vDb(){
     <div class="card formsec"><h2>原型測試工具</h2><label class="row"><input type="checkbox" data-c="fail" id="fail" ${failSave?'checked':''}>模擬儲存失敗</label><button class="btn danger" data-a="reset">重設示範資料</button></div></div>`};
 }
 
+/* ----- 輸出行程圖（備註不會放進圖片） ----- */
+function wrapText(ctx, text, width){
+  const out = [];
+  String(text).split('\n').forEach(par => {
+    let line = '';
+    // 英文單字不拆開，中文逐字換行
+    (par.match(/[A-Za-z0-9:\/.\-_'’]+\s?|./gu) || []).forEach(w => {
+      if(line && ctx.measureText(line + w).width > width){ out.push(line); line = w.trimStart(); }
+      else line += w;
+      while(ctx.measureText(line).width > width){       // 超長網址
+        let i = line.length - 1;
+        while(i > 1 && ctx.measureText(line.slice(0,i)).width > width) i--;
+        out.push(line.slice(0,i)); line = line.slice(i);
+      }
+    });
+    out.push(line);
+  });
+  return out;
+}
+function drawItinerary(a, opt){
+  const W = 1080, X = 300, TW = W - X - 60, font = (s,w=400) => `${w} ${s}px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif`;
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  const lines = (text, f) => { g.font = f; return wrapText(g, text, TW); };
+  g.font = font(56,700); const title = wrapText(g, titleOf(a), W - 120);
+  g.font = font(30); const place = a.location ? wrapText(g, '地點　' + a.location, W - 120) : [];
+  const rows = flowOf(a.id).map(t => {
+    const r = { t, title: lines(t.title || '未命名流程', font(38,700)),
+      body: opt.content && t.content ? lines(t.content, font(28)) : [],
+      who: opt.who && t.who.length ? lines('負責：' + whoText(t.who), font(26)) : [] };
+    r.h = Math.max(120, 56 + r.title.length*54 + r.body.length*42 + r.who.length*40);
+    return r;
+  });
+  const head = 190 + title.length*72 + place.length*44;
+  c.width = W; c.height = head + rows.reduce((n,r)=>n+r.h, 0) + 130;
+  g.textBaseline = 'top';
+  g.fillStyle = '#FAF9F6'; g.fillRect(0,0,W,c.height);
+  g.fillStyle = '#063C8C'; g.fillRect(0,0,W,head);
+  g.strokeStyle = '#ffffff22'; g.lineWidth = 1.5;
+  for(let x=0;x<=W;x+=45){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,head); g.stroke(); }
+  for(let y=0;y<=head;y+=45){ g.beginPath(); g.moveTo(0,y); g.lineTo(W,y); g.stroke(); }
+  g.fillStyle = '#D5DFEE'; g.font = font(26,500); g.fillText('E-CASSO STUDIO｜行程表', 60, 54);
+  let y = 110;
+  g.fillStyle = '#fff'; g.font = font(56,700); title.forEach(l => { g.fillText(l,60,y); y += 72; });
+  g.font = font(30); g.fillText(a.date ? dateText(a) : monthText(a), 60, y+8); y += 52;
+  place.forEach(l => { g.fillText(l,60,y); y += 44; });
+  y = head;
+  rows.forEach(r => {
+    const t = r.t;
+    g.strokeStyle = '#DEDCD5'; g.lineWidth = 2; g.beginPath(); g.moveTo(60,y+r.h); g.lineTo(W-60,y+r.h); g.stroke();
+    g.fillStyle = '#205A96'; g.font = font(40,700); g.fillText(t.start || (t.end ? '～' : '—'), 60, y+30);
+    g.fillStyle = '#5B6472'; g.font = font(26);
+    const sub = t.end ? '– ' + t.end : hasNum(t.dur) ? t.dur + ' 分鐘' : '';
+    g.fillText(sub, 60, y+84);
+    let ty = y + 28;
+    g.fillStyle = '#14264A'; g.font = font(38,700); r.title.forEach(l => { g.fillText(l,X,ty); ty += 54; });
+    g.fillStyle = '#252C36'; g.font = font(28); r.body.forEach(l => { g.fillText(l,X,ty); ty += 42; });
+    g.fillStyle = '#5B6472'; g.font = font(26); r.who.forEach(l => { g.fillText(l,X,ty+4); ty += 40; });
+    y += r.h;
+  });
+  g.fillStyle = '#5B6472'; g.font = font(26); g.textAlign = 'center';
+  g.fillText('電卡索・創作計畫室', W/2, y+50);
+  return c;
+}
+function exportDialog(aid){
+  const a = act(aid), d = $('#dlg');
+  d.className = 'export';
+  d.innerHTML = `<div class="stack"><h2>行程圖</h2>
+    <label class="row"><input type="checkbox" id="ex-content">顯示活動內容</label>
+    <label class="row"><input type="checkbox" id="ex-who">顯示負責人</label>
+    <div class="preview"><img id="ex-img" alt="行程圖預覽"></div>
+    <p class="muted">手機也可以長按圖片儲存。</p>
+    <div class="row between"><button class="btn" data-a="close">關閉</button><a class="btn pri" id="ex-dl">下載圖片</a></div></div>`;
+  const update = () => {
+    const url = drawItinerary(a, {content: $('#ex-content').checked, who: $('#ex-who').checked}).toDataURL('image/png');
+    $('#ex-img').src = url; $('#ex-dl').href = url;
+    $('#ex-dl').download = titleOf(a).replace(/[\\/:*?"<>|]/g,'') + ' 行程表.png';
+  };
+  $('#ex-content').onchange = $('#ex-who').onchange = update;
+  update();
+  d.showModal();
+}
+
 /* ===== 路由與繪製 ===== */
 function route(){ return location.hash.slice(1) || 'home'; }
 function render(){
@@ -339,6 +422,7 @@ function moveFlow(id, n){
   const i = S.flow.indexOf(t), j = S.flow.indexOf(o); [S.flow[i],S.flow[j]] = [S.flow[j],S.flow[i]];
 }
 const actions = {
+  export(d){ exportDialog(d.aid); return 'none'; },
   close(){ $('#dlg').close(); },
   switchuser(){ const i = S.members.findIndex(m=>m.id===S.me); S.me = S.members[(i+1)%S.members.length].id; if(!isAdmin() && route()==='db') location.hash = 'home'; },
   want(d){ (S.interests[d.id] ||= {})[S.me] = !S.interests[d.id][S.me]; },
