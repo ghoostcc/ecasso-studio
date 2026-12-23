@@ -8,6 +8,7 @@ if (LIVE) (() => {
   };
   let token = store.get(TOKEN), snap = new Map(), ver = {}, timer, busy = false, ready = false, admin = false, conflict = false;
   const images = new Map();
+  let gen = 0, last = '';
 
   async function api(action, body = {}) {
     // text/plain 可避免跨網域預檢，Apps Script 不支援 OPTIONS
@@ -115,7 +116,10 @@ if (LIVE) (() => {
 
   async function reload() {
     setSave('讀取中…');
-    const d = await must('load');
+    apply(await must('load'));
+  }
+  function apply(d) {
+    gen++; last = JSON.stringify(d);
     admin = d.admin;
     S = build(d); ready = true; conflict = false;
     ver = {};
@@ -143,7 +147,7 @@ if (LIVE) (() => {
     if (busy || !ready || conflict) return;
     const { cur, ops } = changes();
     if (!ops.length) return setSave('已儲存');
-    busy = true; setSave('儲存中…');
+    busy = true; gen++; setSave('儲存中…');
     try {
       const out = await api('save', { ops });
       if (out.error === 'CONFLICT') {
@@ -225,6 +229,20 @@ if (LIVE) (() => {
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
     if (document.visibilityState === 'visible' && ready && !busy && !draft && !typing && !changes().ops.length) reload().catch(fail);
   });
+  /* 停在畫面上時定時抓其他人的修改；正在輸入、編輯中或開著視窗時不打斷 */
+  const idle = () => ready && !busy && !conflict && !draft && document.visibilityState === 'visible'
+    && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && !document.querySelector('dialog[open]') && !changes().ops.length;
+  async function poll() {
+    try {
+      if (idle()) {
+        const before = gen, d = await must('load');
+        // 抓取期間若有新操作，這份資料可能是舊的，丟掉等下一輪
+        if (before === gen && idle() && JSON.stringify(d) !== last) apply(d);
+      }
+    } catch (e) { /* 網路暫時中斷，下一輪再試 */ }
+    setTimeout(poll, window.POLL_MS || 10000);
+  }
+  setTimeout(poll, window.POLL_MS || 10000);
   addEventListener('beforeunload', e => { if (ready && (busy || changes().ops.length)) e.preventDefault(); });
 
   render();
