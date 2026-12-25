@@ -53,7 +53,7 @@ if (LIVE) (() => {
   }
 
   /* ----- 伺服器資料 <-> 畫面資料 ----- */
-  const blank = () => ({ me: '', year: new Date().getFullYear(), members: [], dbs: [], acts: [], interests: {}, flow: [], materials: [] });
+  const blank = () => ({ me: '', year: new Date().getFullYear(), members: [], dbs: [], acts: [], interests: {}, flow: [], materials: [], venues: [] });
   const imgRef = r => 'drive:' + r.drive_file_id;
   const num = v => v === '' ? '' : Number(v);
   const list = v => v ? v.split(',') : [];
@@ -86,10 +86,13 @@ if (LIVE) (() => {
       qty: num(m.quantity), unit: m.unit, who: list(m.assignee_ids), cost: num(m.cost), ready: m.is_ready.toUpperCase() === 'TRUE', notes: m.notes }));
     const interests = {};
     d.interests.forEach(i => (interests[i.activity_id] ||= {})[i.member_id] = i.is_interested.toUpperCase() === 'TRUE');
+    const imgs = s => list(s).map(x => 'drive:' + x);
+    const venues = (d.venues || []).map(v => ({ id: v.venue_id, name: v.name, location: v.location, pros: v.pros, limits: v.limits,
+      booking: v.booking_url, menuUrl: v.menu_url, images: imgs(v.env_images), menuImages: imgs(v.menu_images) })).reverse();
     const active = d.dbs.filter(x => x.active).map(x => x.year).sort((a, b) => a - b);
     const want = Number(store.get(YEAR)), thisYear = new Date().getFullYear();
     const year = [S.year && ready ? S.year : want, thisYear].find(y => active.includes(y)) || active.find(y => y > thisYear) || active.at(-1) || thisYear;
-    return { me: d.me, year, members: d.members, dbs: d.dbs.map(x => ({ ...x, sid: '' })), acts, interests, flow, materials };
+    return { me: d.me, year, members: d.members, dbs: d.dbs.map(x => ({ ...x, sid: '' })), acts, interests, flow, materials, venues };
   }
   const refsOf = (section, images, links) => [
     ...images.map(s => ({ section, type: 'image', drive_file_id: s.replace('drive:', '') })),
@@ -110,6 +113,9 @@ if (LIVE) (() => {
       title: t.title, content: t.content, notes: t.notes, assignee_ids: t.who.join(','), refs: refsOf('timeline', t.images, t.links) }, home(t)));
     S.materials.forEach(m => put('material', m.id, { activity_id: m.aid, sort_order: order('m', m), name: m.name, quantity: m.qty, unit: m.unit,
       assignee_ids: m.who.join(','), cost: m.cost, is_ready: m.ready, notes: m.notes }, home(m)));
+    const ids = a => a.map(s => s.replace('drive:', '')).join(',');
+    (S.venues || []).forEach(v => put('venue', v.id, { name: v.name, location: v.location, pros: v.pros, limits: v.limits,
+      booking_url: v.booking, menu_url: v.menuUrl, env_images: ids(v.images), menu_images: ids(v.menuImages) }));
     Object.entries(S.interests).forEach(([aid, v]) => { if (S.me in v && act(aid)) put('interest', aid, { is_interested: !!v[S.me] }); });
     return out;
   }
@@ -127,6 +133,7 @@ if (LIVE) (() => {
     d.plan.forEach(r => ver[`plan:${r.year}:${r.activity_id}`] = Number(r.version));
     d.timeline.forEach(r => ver[`timeline:${r.year}:${r.timeline_id}`] = Number(r.version));
     d.materials.forEach(r => ver[`material:${r.year}:${r.material_id}`] = Number(r.version));
+    (d.venues || []).forEach(r => ver['venue:0:' + r.venue_id] = Number(r.version));
     snap = records();
     // 快照保留試算表中實際的排序值，下次儲存時一併校正
     [...S.flow.map(x => ['timeline', x]), ...S.materials.map(x => ['material', x])].forEach(([type, x]) => snap.get(`${type}:${x.y}:${x.id}`).data.sort_order = x.so);

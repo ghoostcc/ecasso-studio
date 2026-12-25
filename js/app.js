@@ -93,7 +93,7 @@ function projectShell(a, tab, inner){
   const t = totals(flowOf(a.id));
   return `<a class="back" href="${tab==='info'?'#proposals':'#flow'}">← ${tab==='info'?'所有提案':'所有活動'}</a>
   <div class="phead"><h1>${esc(titleOf(a))}</h1><div class="facts">
-    <span><b>${monthText(a)}</b></span><span><b>${dateText(a)}</b></span><span>地點 <b>${esc(a.location)||'未定'}</b></span>
+    <span><b>${monthText(a)}</b></span><span><b>${dateText(a)}</b></span><span>地點 <b>${locText(a.location)}</b></span>
     <span id="hdr-total">總時長 <b>${totalText(t)}</b></span></div></div>
   <nav class="tabs" aria-label="專案內容">${[['info','提案內容','#p-'+a.id],['flow','活動流程','#act-'+a.id+'-flow'],['mat','材料與費用','#act-'+a.id+'-mat']].map(([k,n,h])=>`<a href="${h}" ${k===tab?'aria-current="page"':''}>${n}</a>`).join('')}</nav>${inner}`;
 }
@@ -145,6 +145,49 @@ function vEdit(id){
     <div class="sticky-actions"><button class="btn" data-a="cancel">取消</button><button class="btn pri" data-a="saveprop">儲存提案</button></div></div>`};
 }
 
+/* ----- 場地庫：不分年度，一直保留 ----- */
+const venues = () => S.venues || (S.venues = []);
+const venueById = id => venues().find(v => v.id === id);
+const venueByName = n => n ? venues().find(v => v.name === n) : null;
+const locText = n => { const v = venueByName(n); return v ? `<a href="#v-${v.id}">${esc(n)}</a>` : esc(n) || '未定'; };
+function vVenues(){
+  const list = venues();
+  return {body:`<div class="sec"><div class="head"><h1>場地</h1><a class="btn pri" href="#vnew">＋ 新增場地</a></div>
+    ${list.length ? `<div class="grid">${list.map(v=>`<article class="card pcard"><a class="imgbox" href="#v-${v.id}">${imgOr(v.images[0],'',v.name)}</a>
+      <div class="pad"><h3><a href="#v-${v.id}">${esc(v.name)}</a></h3>${v.location?`<p class="muted">${esc(v.location)}</p>`:''}${v.pros?`<p class="sum">${esc(v.pros)}</p>`:''}</div></article>`).join('')}</div>`
+    : empty('還沒有場地，把喜歡的地方收進來。')}</div>`};
+}
+function vVenue(id){
+  const v = venueById(id); if(!v) return vVenues();
+  const menu = v.menuImages.length || safeUrl(v.menuUrl);
+  return {body:`<a class="back" href="#venues">← 所有場地</a><article class="article">
+    ${imgOr(v.images[0],'hero-img',v.name)}
+    <div class="stack"><h1>${esc(v.name)}</h1>${v.location?`<p>地點　<b>${esc(v.location)}</b></p>`:''}
+      <div class="row">${safeUrl(v.booking)?`<a class="btn pri" href="${esc(v.booking)}" target="_blank" rel="noopener noreferrer">訂位網站 ↗</a>`:''}<a class="btn" href="#vedit-${v.id}">編輯場地</a></div></div>
+    ${block('優點',v.pros)}${block('限制',v.limits)}
+    ${menu?`<section><h2>菜單</h2><div class="menuimgs">${v.menuImages.map(s=>`<img src="${s}" alt="菜單">`).join('')}</div>${safeUrl(v.menuUrl)?linkList([{label:'線上菜單',url:v.menuUrl}]):''}</section>`:''}
+    ${v.images.length?`<section><h2>環境照片</h2>${gallery(v.images)}</section>`:''}
+  </article>`};
+}
+const photos = k => `<div class="imgs">${draft.data[k].map((s,i)=>`<figure><img src="${s}" alt="已加入圖片"><button type="button" class="btn danger" data-a="rmimg" data-k="${k}" data-i="${i}">移除</button></figure>`).join('')}</div>
+  <label class="f">加入照片<input type="file" accept="image/*" multiple data-c="upload" data-k="${k}" id="up-${k}"></label>`;
+function vVenueEdit(id){
+  if(id && !venueById(id)) return vVenues();
+  const key = 'venue:' + (id || 'new');
+  if(draft?.key !== key) draft = {key, vid:id||'', errors:{}, data: id ? JSON.parse(JSON.stringify(venueById(id))) : {name:'',location:'',pros:'',limits:'',booking:'',menuUrl:'',images:[],menuImages:[]}};
+  const d = draft.data, er = draft.errors;
+  const err = k => er[k] ? `<p class="err-text">${er[k]}</p>` : '';
+  const input = (k,label,ph='') => `<label class="f">${label}<input data-d="${k}" id="d-${k}" value="${esc(d[k])}" placeholder="${ph}"></label>${err(k)}`;
+  const ta = (k,label,ph) => `<label class="f">${label}<textarea data-d="${k}" id="d-${k}" placeholder="${ph}">${esc(d[k])}</textarea></label>`;
+  return {body:`<div class="editing stack"><div class="editbar">${id?'編輯場地':'新增場地'}・按「儲存場地」後才會生效</div>
+    <div class="card formsec">${input('name','名稱（必填）')}${input('location','地點','地址或附近捷運站')}${input('booking','訂位網站','https://')}</div>
+    <div class="card formsec">${ta('pros','優點','例如：採光好、可包場')}${ta('limits','限制','例如：人數上限、低消、用餐時間')}</div>
+    <div class="card formsec"><h2>環境照片</h2><p class="muted">第一張會當封面。</p>${photos('images')}</div>
+    <div class="card formsec"><h2>菜單</h2>${photos('menuImages')}${input('menuUrl','菜單連結（選填）','https://')}</div>
+    ${id?`<button class="btn danger" data-a="delvenue" data-id="${id}">刪除這個場地</button>`:''}
+    <div class="sticky-actions"><button class="btn" data-a="vcancel">取消</button><button class="btn pri" data-a="savevenue">儲存場地</button></div></div>`};
+}
+
 /* ----- 年度規劃 ----- */
 function mismatch(list){
   const out = []; let last = 0;
@@ -165,7 +208,9 @@ function vPlan(){
       <div class="fields">
         <label class="f">預計月份<select id="mo-${a.id}" data-c="plan" data-id="${a.id}" data-f="month"><option value="">未定</option>${Array.from({length:12},(_,m)=>`<option value="${m+1}" ${+a.month===m+1?'selected':''}>${m+1} 月</option>`).join('')}</select></label>
         <label class="f">確切日期<input type="date" id="dt-${a.id}" data-c="plan" data-id="${a.id}" data-f="date" value="${a.date}"></label>
-        <label class="f wide">活動地點<input id="lo-${a.id}" data-c="plan" data-id="${a.id}" data-f="location" value="${esc(a.location)}" placeholder="未定"></label></div>
+        <label class="f wide">活動地點<input id="lo-${a.id}" data-c="plan" data-id="${a.id}" data-f="location" value="${esc(a.location)}" placeholder="未定"></label>
+        ${venues().length?`<label class="f wide">從場地庫挑<select id="vp-${a.id}" data-c="venuepick" data-id="${a.id}"><option value="">選一個場地…</option>${venues().map(v=>`<option value="${v.id}" ${v.name===a.location?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>`:''}
+        ${venueByName(a.location)?`<a class="btn text wide" href="#v-${venueByName(a.location).id}">查看場地 ›</a>`:''}</div>
       <div class="row"><button class="btn" data-a="move" data-id="${a.id}" data-n="-1" ${i?'':'disabled'}>↑ 上移</button><button class="btn" data-a="move" data-id="${a.id}" data-n="1" ${i<list.length-1?'':'disabled'}>↓ 下移</button><button class="btn text" data-a="unplan" data-id="${a.id}">移出規劃</button>${heldBtn(a)}</div></li>`).join('')}</ol>`
     : empty('這個年度還沒有排入活動，從下面的提案加入。')}</div>
     ${rest.length?`<div class="sec"><div class="head"><h2>尚未排入的提案</h2></div><ul class="card mini" style="display:block">${rest.map(a=>`<li class="row between pad"><a href="#p-${a.id}">${esc(titleOf(a))}</a><button class="btn" data-a="addplan" data-id="${a.id}">加入規劃</button></li>`).join('')}</ul></div>`:''}`};
@@ -383,6 +428,10 @@ function render(){
   else if((m = r.match(/^edit-(\w+)$/))){ v = vEdit(m[1]); nav='proposals'; }
   else if(r==='new'){ v = vEdit(); nav='proposals'; }
   else if((m = r.match(/^act-(\w+)-(flow|mat)$/))){ v = m[2]==='flow'?vFlow(m[1]):vMat(m[1]); nav='flow'; }
+  else if(r==='venues'){ v = vVenues(); nav=r; }
+  else if((m = r.match(/^v-(\w+)$/))){ v = vVenue(m[1]); nav='venues'; }
+  else if(r==='vnew'){ v = vVenueEdit(); nav='venues'; }
+  else if((m = r.match(/^vedit-(\w+)$/))){ v = vVenueEdit(m[1]); nav='venues'; }
   else if(r==='proposals'){ v = vProposals(); nav=r; }
   else if(r==='plan'){ v = vPlan(); nav=r; }
   else if(r==='flow'){ v = vFlowIndex(); nav=r; }
@@ -397,17 +446,17 @@ function render(){
   showShift();
 }
 addEventListener('hashchange', () => {
-  if(!/^(new|edit-)/.test(route())) draft = null;
+  if(!/^(new|edit-|vnew|vedit-)/.test(route())) draft = null;
   pending = null; render(); scrollTo(0,0);
 });
 matchMedia('(min-width:1024px)').addEventListener('change', render);
 
 /* ===== 操作 ===== */
 let storeImage = async dataUrl => dataUrl;
-function readImage(file, done){
+function readImage(file, done, max = 900){
   const img = new Image(), url = URL.createObjectURL(file);
   img.onload = () => {
-    const k = Math.min(1, 900/Math.max(img.width,img.height)), c = document.createElement('canvas');
+    const k = Math.min(1, max/Math.max(img.width,img.height)), c = document.createElement('canvas');
     c.width = img.width*k; c.height = img.height*k;
     c.getContext('2d').drawImage(img,0,0,c.width,c.height);
     URL.revokeObjectURL(url); storeImage(c.toDataURL('image/jpeg',.8)).then(done).catch(()=>{});
@@ -472,6 +521,23 @@ const actions = {
     else Object.assign(act(id), d);
     draft = null; save(); location.hash = 'p-'+id; return 'none';
   },
+  vcancel(){ const id = draft.vid; draft = null; location.hash = id ? 'v-'+id : 'venues'; return 'none'; },
+  savevenue(){
+    const d = draft.data, er = draft.errors = {};
+    d.name = d.name.trim(); d.booking = d.booking.trim(); d.menuUrl = d.menuUrl.trim();
+    if(!d.name) er.name = '請填寫名稱';
+    ['booking','menuUrl'].forEach(k => { if(d[k] && !safeUrl(d[k])) er[k] = '網址需以 http:// 或 https:// 開頭'; });
+    if(Object.keys(er).length){ render(); $('#d-'+Object.keys(er)[0]).focus(); return 'none'; }
+    let id = draft.vid;
+    if(id) Object.assign(venueById(id), d);
+    else venues().unshift({...d, id: id = uid('v')});
+    draft = null; save(); location.hash = 'v-'+id; return 'none';
+  },
+  delvenue(d){
+    confirmBox('刪除這個場地？無法復原。活動已填的地點文字會保留。', '刪除場地', () => {
+      S.venues = venues().filter(v=>v.id!==d.id); draft = null; save(); location.hash = 'venues';
+    }); return 'none';
+  },
   delact(d){
     confirmBox('刪除提案會一併刪除它的流程、材料和參考資料，無法復原。', '刪除提案', () => {
       S.acts = S.acts.filter(a=>a.id!==d.id); S.flow = S.flow.filter(x=>x.aid!==d.id);
@@ -513,8 +579,9 @@ document.addEventListener('change', e => {
   const el = e.target, d = el.dataset;
   if(d.c==='year'){ S.year = +el.value; save(); render(); }
   if(d.c==='fail'){ failSave = el.checked; if(!failSave) save(); }
-  if(d.c==='upload'){ const dr = draft; [...el.files].forEach(f => readImage(f, url => { dr.data[d.k].push(url); if(draft===dr) render(); })); }
+  if(d.c==='upload'){ const dr = draft; [...el.files].forEach(f => readImage(f, url => { dr.data[d.k].push(url); if(draft===dr) render(); }, d.k==='menuImages'?1600:900)); }
   if(d.c==='fupload' && el.files[0]) readImage(el.files[0], url => { S.flow.find(x=>x.id===d.id).images.push(url); save(); render(); });
+  if(d.c==='venuepick' && el.value){ act(d.id).location = venueById(el.value).name; save(); render(); }
   if(d.c==='plan'){ act(d.id)[d.f] = el.value; save(); render(); }
   if(d.c==='mat'){
     const m = S.materials.find(x=>x.id===d.id);

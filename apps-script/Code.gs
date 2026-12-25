@@ -13,6 +13,7 @@ const HEAD = {
   Databases: 'database_id|year|display_name|spreadsheet_id|is_active|schema_version|created_at|updated_at',
   Activities: 'activity_id|title|summary|icebreaker|main_content|reference_notes|cover_image|proposer_id|held_at|created_at|updated_at|version',
   Interests: 'activity_id|member_id|is_interested|updated_at',
+  Venues: 'venue_id|name|location|pros|limits|booking_url|menu_url|env_images|menu_images|created_at|updated_at|version',
   Plan: 'activity_id|sort_order|planned_month|event_date|location|created_at|updated_at|version',
   Timeline: 'timeline_id|activity_id|sort_order|start_time|end_time|duration_minutes|title|content|notes|assignee_ids|created_at|updated_at|version',
   Materials: 'material_id|activity_id|name|quantity|unit|assignee_ids|cost|is_ready|notes|sort_order|created_at|updated_at|version',
@@ -25,6 +26,7 @@ const TYPES = {
   activity: { tab: 'Activities', id: 'activity_id', fields: ['title','summary','icebreaker','main_content','reference_notes','cover_image','proposer_id','held_at'] },
   plan:     { tab: 'Plan', id: 'activity_id', fields: ['sort_order','planned_month','event_date','location'] },
   timeline: { tab: 'Timeline', id: 'timeline_id', fields: ['activity_id','sort_order','start_time','end_time','duration_minutes','title','content','notes','assignee_ids'] },
+  venue:    { tab: 'Venues', id: 'venue_id', fields: ['name','location','pros','limits','booking_url','menu_url','env_images','menu_images'] },
   material: { tab: 'Materials', id: 'material_id', fields: ['activity_id','name','quantity','unit','assignee_ids','cost','is_ready','notes','sort_order'] }
 };
 
@@ -180,6 +182,7 @@ function openYear(db) {
   return db.spreadsheet_id === main().getId() ? main() : SpreadsheetApp.openById(db.spreadsheet_id);
 }
 function load(me) {
+  if (!main().getSheetByName('Venues')) withLock(() => ensureTab(main(), 'Venues'));
   const out = {
     ok: true,
     me: me.member_id,
@@ -188,6 +191,7 @@ function load(me) {
     activities: readTable(main(), 'Activities').rows,
     interests: readTable(main(), 'Interests').rows,
     refs: readTable(main(), 'References').rows,
+    venues: readTable(main(), 'Venues').rows,
     plan: [], timeline: [], materials: [], dbs: [], warnings: []
   };
   databases().forEach(db => {
@@ -219,6 +223,10 @@ function validate(op) {
   if (!/^[\w-]{1,40}$/.test(op.id)) throw new Error('ID 格式錯誤');
   if (op.del) return;
   const d = op.data || {};
+  if (op.type === 'venue') {
+    if (!String(d.name || '').trim()) throw new Error('場地名稱為必填');
+    ['booking_url', 'menu_url'].forEach(k => { if (d[k] && !/^https?:\/\//i.test(d[k])) throw new Error('連結需以 http 開頭'); });
+  }
   if (op.type === 'activity' && (!String(d.summary || '').trim() || !String(d.main_content || '').trim()))
     throw new Error('一句話介紹與主內容為必填');
   ['start_time', 'end_time'].forEach(k => {
@@ -254,7 +262,7 @@ function save(me, ops) {
       const ss = book(year), key = ss.getId() + '/' + name;
       return tables[key] || (tables[key] = readTable(ss, name));
     };
-    const where = op => table(op.type === 'activity' ? 0 : Number(op.year), TYPES[op.type].tab);
+    const where = op => table(op.type === 'activity' || op.type === 'venue' ? 0 : Number(op.year), TYPES[op.type].tab);
 
     // 第一輪：驗證與比對版本
     const conflicts = [];
