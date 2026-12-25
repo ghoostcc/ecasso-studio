@@ -198,22 +198,27 @@ function mismatch(list){
   });
   return out;
 }
+function planItem(a,i,n){
+  const key = 'pl-'+a.id, on = !a.held && open.has(key), num = `<span class="num">${String(i+1).padStart(2,'0')}</span>`, v = venueByName(a.location);
+  return `<li class="card" data-id="${a.id}"><div class="ph">
+    ${on?`<button class="handle" data-drag="${a.id}" aria-label="拖曳排序 ${esc(titleOf(a))}">${num}⠿</button>`:num}${imgOr(coverOf(a),'thumb',titleOf(a))}
+    <a href="#act-${a.id}-flow"><b>${esc(titleOf(a))} ›</b><span class="muted">${a.held?'已舉辦・'+(a.date?dateText(a):monthText(a)):monthText(a)+'・'+(a.date?dateText(a):'日期未定')}</span></a>
+    ${a.held?'':`<button class="chev" id="ch-${a.id}" data-a="toggle" data-id="${key}" aria-expanded="${on}" aria-label="${on?'收合':'展開'} ${esc(titleOf(a))}">${on?'▴':'▾'}</button>`}</div>
+    ${on?`<div class="fields">
+      <label class="f">預計月份<select id="mo-${a.id}" data-c="plan" data-id="${a.id}" data-f="month"><option value="">未定</option>${Array.from({length:12},(_,m)=>`<option value="${m+1}" ${+a.month===m+1?'selected':''}>${m+1} 月</option>`).join('')}</select></label>
+      <label class="f">確切日期<input type="date" id="dt-${a.id}" data-c="plan" data-id="${a.id}" data-f="date" value="${a.date}"></label>
+      <label class="f wide">活動地點<input id="lo-${a.id}" data-c="plan" data-id="${a.id}" data-f="location" value="${esc(a.location)}" placeholder="未定"></label>
+      ${venues().length?`<label class="f wide">從場地庫挑<select id="vp-${a.id}" data-c="venuepick" data-id="${a.id}"><option value="">選一個場地…</option>${venues().map(x=>`<option value="${x.id}" ${x.name===a.location?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`:''}
+      ${v?`<a class="btn text wide" href="#v-${v.id}">查看場地 ›</a>`:''}</div>
+    <div class="row"><button class="btn" data-a="move" data-id="${a.id}" data-n="-1" ${i?'':'disabled'}>↑ 上移</button><button class="btn" data-a="move" data-id="${a.id}" data-n="1" ${i<n-1?'':'disabled'}>↓ 下移</button><button class="btn text" data-a="unplan" data-id="${a.id}">移出規劃</button>${heldBtn(a)}</div>`:''}</li>`;
+}
 function vPlan(){
   const list = planList(), rest = unplanned(), w = mismatch(list);
   return {body:`<div class="sec"><div class="head"><h1>活動規劃</h1>${yearSel()}</div>
     ${w.length?`<p class="notice">順序與月份提醒（不影響操作）：${w.map(esc).join('；')}</p>`:''}
-    ${list.length?`<p class="muted">拖曳左側把手，或用「上移／下移」調整順序。</p><ol class="plan" id="plan">${list.map((a,i)=>`<li class="card" data-id="${a.id}">
-      <div class="ph"><button class="handle" data-drag="${a.id}" aria-label="拖曳排序 ${esc(titleOf(a))}"><span class="num">${String(i+1).padStart(2,'0')}</span>⠿</button>${imgOr(coverOf(a),'thumb',titleOf(a))}
-        <a href="#act-${a.id}-flow"><b>${esc(titleOf(a))} ›</b>${a.held?'<span class="mem on">已舉辦</span>':''}<span class="muted">${monthText(a)}・${a.date?dateText(a):'日期未定'}</span></a></div>
-      <div class="fields">
-        <label class="f">預計月份<select id="mo-${a.id}" data-c="plan" data-id="${a.id}" data-f="month"><option value="">未定</option>${Array.from({length:12},(_,m)=>`<option value="${m+1}" ${+a.month===m+1?'selected':''}>${m+1} 月</option>`).join('')}</select></label>
-        <label class="f">確切日期<input type="date" id="dt-${a.id}" data-c="plan" data-id="${a.id}" data-f="date" value="${a.date}"></label>
-        <label class="f wide">活動地點<input id="lo-${a.id}" data-c="plan" data-id="${a.id}" data-f="location" value="${esc(a.location)}" placeholder="未定"></label>
-        ${venues().length?`<label class="f wide">從場地庫挑<select id="vp-${a.id}" data-c="venuepick" data-id="${a.id}"><option value="">選一個場地…</option>${venues().map(v=>`<option value="${v.id}" ${v.name===a.location?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>`:''}
-        ${venueByName(a.location)?`<a class="btn text wide" href="#v-${venueByName(a.location).id}">查看場地 ›</a>`:''}</div>
-      <div class="row"><button class="btn" data-a="move" data-id="${a.id}" data-n="-1" ${i?'':'disabled'}>↑ 上移</button><button class="btn" data-a="move" data-id="${a.id}" data-n="1" ${i<list.length-1?'':'disabled'}>↓ 下移</button><button class="btn text" data-a="unplan" data-id="${a.id}">移出規劃</button>${heldBtn(a)}</div></li>`).join('')}</ol>`
+    ${list.length?`<p class="muted">點右側箭頭可以修改時間、地點和順序。</p><ol class="plan" id="plan">${list.map((a,i)=>planItem(a,i,list.length)).join('')}</ol>`
     : empty('這個年度還沒有排入活動，從下面的提案加入。')}</div>
-    ${rest.length?`<div class="sec"><div class="head"><h2>尚未排入的提案</h2></div><ul class="card mini" style="display:block">${rest.map(a=>`<li class="row between pad"><a href="#p-${a.id}">${esc(titleOf(a))}</a><button class="btn" data-a="addplan" data-id="${a.id}">加入規劃</button></li>`).join('')}</ul></div>`:''}`};
+    ${rest.length?`<div class="sec"><div class="head"><h2>尚未排入的提案</h2></div><ul class="plan">${rest.map(a=>`<li class="card"><div class="ph rest">${imgOr(coverOf(a),'thumb',titleOf(a))}<a href="#p-${a.id}"><b>${esc(titleOf(a))} ›</b></a><button class="btn" data-a="addplan" data-id="${a.id}">加入規劃</button></div></li>`).join('')}</ul></div>`:''}`};
 }
 function vFlowIndex(){
   const list = planList().concat(unplanned());
