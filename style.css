@@ -149,10 +149,16 @@ label.f>*{font-weight:400;color:var(--ink)}
 .plan{display:flex;flex-direction:column;gap:12px;list-style:none;margin:0;padding:0}
 .plan li{padding:12px;display:grid;gap:10px}
 .plan li.dragging{border-color:var(--blue);background:var(--mist)}
-.plan .ph{display:grid;grid-template-columns:44px 72px minmax(0,1fr);gap:10px;align-items:center}
+.plan .ph{display:grid;grid-template-columns:44px 72px minmax(0,1fr) 44px;gap:10px;align-items:center}
+.plan .ph>.num{justify-self:center}
+.plan .ph.rest{grid-template-columns:72px minmax(0,1fr) auto}
+.chev{width:44px;height:44px;border:1px solid var(--field);border-radius:10px;background:var(--white);cursor:pointer;font-size:1.1rem}
 .plan .ph a{text-decoration:none;color:inherit;min-height:44px;display:flex;flex-direction:column;justify-content:center}
 .handle{width:44px;height:56px;border:1px dashed var(--field);border-radius:8px;background:transparent;cursor:grab;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:.75rem;color:var(--muted);padding:0}
-.fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.fields>*{min-width:0}
+input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;display:block}
+input[type=date]::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
 .fields .wide{grid-column:1/-1}
 
 /* 流程 */
@@ -236,8 +242,6 @@ dialog::backdrop{background:#0B142699}
   .roadmap .num{position:absolute;top:0;left:12px;background:var(--navy);color:#fff}
   .roadmap a{display:block;text-decoration:none;color:inherit;overflow:hidden;height:100%}
   .roadmap img{width:100%;aspect-ratio:2/1;object-fit:cover;display:block}
-  .plan li{grid-template-columns:minmax(0,5fr) minmax(0,7fr) auto;align-items:end}
-  .plan .ph{align-self:center}
 }
 @media(min-width:1024px){ .dblabel{display:inline} .topnav a{padding-inline:12px} }
 @media(min-width:1200px){ .cover{height:400px} .grid{grid-template-columns:repeat(4,minmax(0,1fr))} .topnav a{padding-inline:18px} }
